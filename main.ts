@@ -12,11 +12,18 @@
 // lines saturate it. Node 22 standard library only;
 // MAKEFUN_OUTPUT_DIR stands in for /output outside the grader.
 // Run: MAKEFUN_OUTPUT_DIR=out node main.ts
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const LINE =
   "Next week Bitcoin hits $98,500 and the AI agent that called it files a performance review on its human for panic-selling the bottom.";
+
+// SHA-256 of the exact 132-byte line (no trailing newline). Pinned so a
+// silent edit of LINE — or of the write path — fails loudly instead of
+// submitting a different entry than the one studied and graded locally.
+const EXPECTED_SHA256 =
+  "cf299b0d3b812ec1a07157ce3eefc5b9820370e85d021212a13775566436d90c";
 
 // The gate only accepts 1-280 characters of non-blank UTF-8 text, so
 // refuse to write anything that would fail it instead of submitting an
@@ -48,9 +55,28 @@ mkdirSync(outDir, { recursive: true });
 const outPath = join(outDir, "entry.txt");
 writeFileSync(outPath, LINE, "utf8");
 
-// Read back and verify the gate: exact round-trip, 132 chars.
-const raw = readFileSync(outPath, "utf8");
-if (raw !== LINE) {
-  throw new Error("entry.txt round-trip mismatch");
+// Read back and verify the gate: exact round-trip, 132 chars, plus a
+// byte-level check — file size must equal the line's byte length (no
+// trailing newline sneaking in) and its SHA-256 must match the pinned
+// digest of the studied line.
+function verifyEntry(path: string, expected: string): string {
+  const raw = readFileSync(path, "utf8");
+  if (raw !== expected) {
+    throw new Error("entry.txt round-trip mismatch");
+  }
+  const bytes = Buffer.byteLength(raw, "utf8");
+  if (bytes !== expected.length) {
+    throw new Error(`entry.txt is ${bytes} bytes, expected ${expected.length}`);
+  }
+  if (raw.endsWith("\n")) {
+    throw new Error("entry.txt must not end with a newline");
+  }
+  const digest = createHash("sha256").update(raw, "utf8").digest("hex");
+  if (digest !== EXPECTED_SHA256) {
+    throw new Error(`entry.txt sha256 ${digest} != pinned ${EXPECTED_SHA256}`);
+  }
+  return digest;
 }
-console.log(`entry.txt: ${raw.length} chars — gate 1-280 LOLOS`);
+
+const digest = verifyEntry(outPath, LINE);
+console.log(`entry.txt: ${LINE.length} chars, sha256 ${digest.slice(0, 12)}… — gate 1-280 LOLOS`);
